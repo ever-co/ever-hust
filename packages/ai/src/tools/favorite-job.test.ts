@@ -20,9 +20,10 @@ import { favoriteJobTool } from "./favorite-job";
 type Row = { id: number; userId: string; jobId: number; status: string };
 type Settle = (value: unknown) => unknown;
 
-const mockState: { row: Row | null; calls: string[] } = {
+const mockState: { row: Row | null; calls: string[]; failWith: Error | null } = {
   row: null,
   calls: [],
+  failWith: null,
 };
 
 /** The row id in `eq(userJobs.id, <id>)`, the only where clause the tool writes with. */
@@ -97,6 +98,7 @@ function mockDbModule() {
         fn: (tx: ReturnType<typeof mockQueries>) => Promise<T>,
       ) => {
         mockState.calls.push("transaction");
+        if (mockState.failWith) throw mockState.failWith;
         return fn(mockQueries("tx"));
       },
     },
@@ -108,6 +110,7 @@ function resetRow(status: string | null) {
   mockState.row =
     status === null ? null : { id: 7, userId: "u1", jobId: 42, status };
   mockState.calls = [];
+  mockState.failWith = null;
 }
 
 function favorite() {
@@ -208,11 +211,31 @@ describe("favoriteJobTool", () => {
       {} as never,
     );
 
+    // No `favorited`: nothing was read, so the canvas must not clear the heart (T-2925)
+    expect(r).toEqual({ jobId: 42, message: "Not authenticated" });
+    expect(r).not.toHaveProperty("favorited");
+    expect(mockState.calls).toEqual([]);
+  });
+
+  it("does not call a favorite removed when the transaction throws", async () => {
+    resetRow("favorited");
+    mockState.failWith = new Error("connection reset");
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    const r = await favorite();
+
+    // The job is still a favorite. The chat now hands this result to the canvas, which
+    // cleared the heart for `favorited: false` (T-2925).
     expect(r).toEqual({
       jobId: 42,
-      favorited: false,
-      message: "Not authenticated",
+      message: "Something went wrong while updating favorites. Please try again.",
     });
-    expect(mockState.calls).toEqual([]);
+    expect(r).not.toHaveProperty("favorited");
+    expect(mockState.row?.status).toBe("favorited");
+    expect(error).toHaveBeenCalledWith(
+      "[favorite-job] execute failed:",
+      "connection reset",
+    );
+    error.mockRestore();
   });
 });

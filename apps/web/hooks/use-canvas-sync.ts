@@ -126,14 +126,19 @@ export function useCanvasSync() {
       switch (toolName) {
         case "searchJobs": {
           const searchResult = data as {
-            jobs: JobCardData[];
+            jobs?: JobCardData[];
             totalCount: number;
             limit: number;
             offset: number;
             hasMore: boolean;
+            error?: unknown;
           };
 
-          const jobs = searchResult.jobs ?? [];
+          // A refused or failed search (the free-tier daily limit, a database error) carries
+          // `error` and no list to show: keep the jobs on screen, the AI explains the error.
+          if (searchResult.error || !Array.isArray(searchResult.jobs)) break;
+
+          const jobs = searchResult.jobs;
           setState((prev) => ({
             ...prev,
             jobs:
@@ -159,7 +164,10 @@ export function useCanvasSync() {
         }
 
         case "favoriteJob": {
-          const favResult = data as { jobId: number; favorited: boolean };
+          const favResult = data as { jobId: number; favorited?: unknown };
+          // Only a definite answer moves the heart: an error or signed-out result has no
+          // `favorited`, and the job may well still be a favorite.
+          if (typeof favResult.favorited !== "boolean") break;
           setState((prev) => {
             const newFavorites = new Set(prev.favoritedJobIds);
             if (favResult.favorited) {
