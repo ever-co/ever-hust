@@ -35,6 +35,7 @@ import {
   orgAiConfigSchema,
   limitQueryParam,
   offsetQueryParam,
+  pageQueryParam,
   parseBody,
 } from "../api-schemas";
 
@@ -285,7 +286,7 @@ describe("int4 id bounds", () => {
   });
 });
 
-describe("list limit and offset query parameters", () => {
+describe("list limit, offset and page query parameters", () => {
   it("limitQueryParam takes whole numbers from 1 to the max and defaults when missing", () => {
     const limit = limitQueryParam(25, 100);
     expect(limit.parse(undefined)).toBe(25);
@@ -303,6 +304,31 @@ describe("list limit and offset query parameters", () => {
     for (const bad of ["-1", "1.5", "2147483648", "1e19", "10000000000000000000", "abc"]) {
       expect(offsetQueryParam.safeParse(bad).success).toBe(false);
     }
+  });
+
+  it("pageQueryParam takes whole numbers from 1 to INT4_MAX and defaults to 1", () => {
+    expect(pageQueryParam.parse(undefined)).toBe(1);
+    expect(pageQueryParam.parse("1")).toBe(1);
+    expect(pageQueryParam.parse("2147483647")).toBe(2147483647);
+    for (const bad of ["0", "-1", "1.5", "2147483648", "1e19", "10000000000000000000", "abc"]) {
+      expect(pageQueryParam.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  // `(page - 1) * limit` becomes the query's OFFSET: `1e19` passed `.int()` and Postgres refused
+  // the offset, so the route answered 500.
+  it.each([
+    ["jobSearchParamsSchema", jobSearchParamsSchema],
+    ["adminUsersQuerySchema", adminUsersQuerySchema],
+    ["adminJobsQuerySchema", adminJobsQuerySchema],
+  ] as const)("%s takes page up to INT4_MAX and nothing past it", (_name, schema) => {
+    expect(schema.safeParse({ page: "10000000000000000000" }).success).toBe(false);
+    expect(schema.safeParse({ page: "1e19" }).success).toBe(false);
+    expect(schema.safeParse({ page: "2147483648" }).success).toBe(false);
+    expect(schema.safeParse({ page: "1.5" }).success).toBe(false);
+    const largest = schema.safeParse({ page: "2147483647" });
+    expect(largest.success).toBe(true);
+    if (largest.success) expect(largest.data.page).toBe(2147483647);
   });
 });
 

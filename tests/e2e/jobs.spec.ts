@@ -84,6 +84,14 @@ test.describe("Jobs API", () => {
     expect(response.status()).toBe(200);
   });
 
+  test("search endpoint answers 400 for a page past INT4_MAX", async ({ request }) => {
+    // 1e19 counts as an integer; `(page - 1) * limit` used to reach Postgres as an OFFSET past
+    // the bigint range and come back as a 500.
+    const response = await request.get("/api/jobs/search?page=10000000000000000000");
+    expect(response.status()).toBe(400);
+    expect((await response.json()).error).toBe("Invalid search parameters");
+  });
+
   test("job detail endpoint returns JSON for valid id", async ({ request }) => {
     const response = await request.get("/api/jobs/1");
     // 200 if job exists, 404 if not — both are valid; 500 is a failure

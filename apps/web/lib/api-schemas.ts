@@ -132,9 +132,30 @@ export const hiddenJobToggleSchema = z.object({
   jobId: z.number().int().positive().max(INT4_MAX),
 });
 
+// === List limit / offset / page (query parameters) ===
+// They reach Postgres as LIMIT and OFFSET (a page as `(page - 1) * limit`), which take only whole
+// numbers in the bigint range: `1.5` or `1e19` failed there and the route answered 500. Parse them
+// with these and answer 400 when the schema fails, before any query.
+
+/** `?limit=`: an integer from 1 to `max`, `fallback` when the parameter is missing. */
+export const limitQueryParam = (fallback: number, max: number) =>
+  z.coerce.number().int().min(1).max(max).default(fallback);
+
+/**
+ * `?offset=`: an integer from 0 to INT4_MAX, 0 when the parameter is missing. The cap is far
+ * past any page a client scrolls to (the jobs page asks for `(page - 1) * 25`).
+ */
+export const offsetQueryParam = z.coerce.number().int().min(0).max(INT4_MAX).default(0);
+
+/**
+ * `?page=`: an integer from 1 to INT4_MAX, 1 when the parameter is missing. The route turns it into
+ * the OFFSET `(page - 1) * limit`; INT4_MAX pages of 100 rows is still far inside bigint.
+ */
+export const pageQueryParam = z.coerce.number().int().min(1).max(INT4_MAX).default(1);
+
 // === Job Search Query Params ===
 export const jobSearchParamsSchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
+  page: pageQueryParam,
   limit: z.coerce.number().int().min(1).max(100).default(25),
   keywords: z.string().max(500).optional(),
   location: z.string().max(200).optional(),
@@ -152,21 +173,7 @@ export const jobSearchParamsSchema = z.object({
     .optional(),
 });
 
-// === List limit / offset (query parameters) ===
-// They reach Postgres as LIMIT and OFFSET, which take only whole numbers in the bigint range:
-// `1.5` or `1e19` failed there and the route answered 500. Parse them with these and answer 400
-// ("Invalid query parameters") when the schema fails, before any query.
-
-/** `?limit=`: an integer from 1 to `max`, `fallback` when the parameter is missing. */
-export const limitQueryParam = (fallback: number, max: number) =>
-  z.coerce.number().int().min(1).max(max).default(fallback);
-
-/**
- * `?offset=`: an integer from 0 to INT4_MAX, 0 when the parameter is missing. The cap is far
- * past any page a client scrolls to (the jobs page asks for `(page - 1) * 25`).
- */
-export const offsetQueryParam = z.coerce.number().int().min(0).max(INT4_MAX).default(0);
-
+// The user list routes answer 400 "Invalid query parameters" when these fail.
 export const recommendedJobsQuerySchema = z.object({
   limit: limitQueryParam(25, 100),
   offset: offsetQueryParam,
@@ -271,13 +278,13 @@ export const updateUserRoleSchema = z.object({
 });
 
 export const adminUsersQuerySchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
+  page: pageQueryParam,
   limit: z.coerce.number().int().positive().max(100).default(20),
   search: z.string().max(200).optional(),
 });
 
 export const adminJobsQuerySchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
+  page: pageQueryParam,
   limit: z.coerce.number().int().positive().max(100).default(20),
   q: z.string().max(200).optional(),
 });
