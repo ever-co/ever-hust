@@ -28,6 +28,7 @@ import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 import { formatSalary, formatLocation, timeAgo } from "@/lib/format-date";
 import { safeExternalUrl } from "@/lib/safe-url";
 import { companySlug } from "@/lib/company-slug";
+import { parsePositiveIntId } from "@/lib/id-param";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -67,8 +68,8 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  const jobId = Number(id);
-  if (isNaN(jobId)) return { title: "Job Not Found" };
+  const jobId = parsePositiveIntId(id);
+  if (jobId === null) return { title: "Job Not Found" };
 
   const job = await getJob(jobId);
   if (!job) return { title: "Job Not Found" };
@@ -86,9 +87,11 @@ export async function generateMetadata({
 
 export default async function JobDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const jobId = Number(id);
+  // jobs.id is a Postgres integer: 1.5, Infinity or 2147483648 would fail in the query (the error
+  // page instead of "Job Not Found"), and 1e3 would open job 1000.
+  const jobId = parsePositiveIntId(id);
 
-  if (isNaN(jobId)) {
+  if (jobId === null) {
     notFound();
   }
 
