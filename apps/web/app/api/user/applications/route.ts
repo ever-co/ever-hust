@@ -4,14 +4,16 @@ import type { NextResponse } from "next/server";
 import { requireSessionUser } from "../../../../lib/get-session-user";
 import { applyRateLimit } from "../../../../lib/rate-limit";
 import { apiSuccess, apiBadRequest, apiError } from "../../../../lib/api-response";
+import { limitQueryParam, offsetQueryParam } from "../../../../lib/api-schemas";
 import { followUpUrgency } from "@ever-hust/ai/cadence/follow-ups";
 import type { PipelineStage } from "@ever-hust/ai/pipeline/stages";
 import { z } from "zod";
 
 const applicationsQuerySchema = z.object({
   status: z.enum(["pending", "in_progress", "submitted", "failed"]).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
+  limit: limitQueryParam(50, 100),
+  // Capped: `1e19` counts as an integer, and Postgres refused it as an OFFSET (a 500).
+  offset: offsetQueryParam,
 });
 
 // GET /api/user/applications - Get user's job applications

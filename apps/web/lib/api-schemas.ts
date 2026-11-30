@@ -152,6 +152,30 @@ export const jobSearchParamsSchema = z.object({
     .optional(),
 });
 
+// === List limit / offset (query parameters) ===
+// They reach Postgres as LIMIT and OFFSET, which take only whole numbers in the bigint range:
+// `1.5` or `1e19` failed there and the route answered 500. Parse them with these and answer 400
+// ("Invalid query parameters") when the schema fails, before any query.
+
+/** `?limit=`: an integer from 1 to `max`, `fallback` when the parameter is missing. */
+export const limitQueryParam = (fallback: number, max: number) =>
+  z.coerce.number().int().min(1).max(max).default(fallback);
+
+/**
+ * `?offset=`: an integer from 0 to INT4_MAX, 0 when the parameter is missing. The cap is far
+ * past any page a client scrolls to (the jobs page asks for `(page - 1) * 25`).
+ */
+export const offsetQueryParam = z.coerce.number().int().min(0).max(INT4_MAX).default(0);
+
+export const recommendedJobsQuerySchema = z.object({
+  limit: limitQueryParam(25, 100),
+  offset: offsetQueryParam,
+});
+
+export const funnelHistoryQuerySchema = z.object({
+  limit: limitQueryParam(90, 365),
+});
+
 // === User Preferences (stored as JSONB, shared by multiple routes) ===
 export const userPreferencesSchema = z.object({
   /** Desired job types (fulltime, parttime, contract, internship) */

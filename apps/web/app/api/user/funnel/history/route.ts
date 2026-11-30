@@ -3,7 +3,8 @@ import { eq, desc } from "drizzle-orm";
 import type { NextResponse } from "next/server";
 import { requireSessionUser } from "../../../../../lib/get-session-user";
 import { applyRateLimit } from "../../../../../lib/rate-limit";
-import { apiSuccess, apiError } from "../../../../../lib/api-response";
+import { apiSuccess, apiBadRequest, apiError } from "../../../../../lib/api-response";
+import { funnelHistoryQuerySchema } from "../../../../../lib/api-schemas";
 
 /**
  * Funnel snapshot history (spec #8) — the signed-in user's persisted funnel time series, newest
@@ -21,7 +22,13 @@ export async function GET(req: Request) {
   if (rateLimited) return rateLimited;
 
   const url = new URL(req.url);
-  const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 90, 1), 365);
+  const queryParsed = funnelHistoryQuerySchema.safeParse({
+    limit: url.searchParams.get("limit") ?? undefined,
+  });
+  if (!queryParsed.success) {
+    return apiBadRequest("Invalid query parameters");
+  }
+  const { limit } = queryParsed.data;
 
   try {
     const snapshots = await db
