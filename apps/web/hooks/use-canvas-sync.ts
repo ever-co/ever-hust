@@ -126,14 +126,19 @@ export function useCanvasSync() {
       switch (toolName) {
         case "searchJobs": {
           const searchResult = data as {
-            jobs: JobCardData[];
+            jobs?: JobCardData[];
             totalCount: number;
             limit: number;
             offset: number;
             hasMore: boolean;
+            error?: unknown;
           };
 
-          const jobs = searchResult.jobs ?? [];
+          // A refused or failed search (the free-tier daily limit, a database error) carries
+          // `error` and no list to show: keep the jobs on screen, the AI explains the error.
+          if (searchResult.error || !Array.isArray(searchResult.jobs)) break;
+
+          const jobs = searchResult.jobs;
           setState((prev) => ({
             ...prev,
             jobs:
