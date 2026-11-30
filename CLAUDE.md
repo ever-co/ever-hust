@@ -112,7 +112,7 @@ For a member of an organization with an active AI config, the chat route passes 
 - **Proxy** (`apps/web/proxy.ts`): Checks BetterAuth session cookie for protected routes (`/chat`, `/jobs`, `/profile`, `/settings`, `/applications`, `/favorites`), applies security headers (CSP, HSTS, etc.) to all responses. Migrated from `middleware.ts` per Next.js 16.1 convention.
 - **Auth catch-all**: `apps/web/app/api/auth/[...all]/route.ts` proxies to BetterAuth
 - **Production build**: 72 routes total (62 static/dynamic pages + API routes)
-- **Job not-found page**: `apps/web/app/(dashboard)/jobs/[id]/not-found.tsx` — custom 404 page for invalid job IDs
+- **Job not-found page**: `apps/web/app/(dashboard)/jobs/[id]/not-found.tsx` — custom 404 page for invalid job IDs. `/jobs/[id]` parses the segment with `parsePositiveIntId` and calls `notFound()` (metadata title "Job Not Found") for null before any query, so `/jobs/1.5`, `/jobs/Infinity`, `/jobs/2147483648` and `/jobs/1e3` get this page; they used to reach Postgres (the jobs error page) or, for `1e3`, open job 1000
 - **Organization not-found page**: `apps/web/app/(dashboard)/organizations/[orgId]/not-found.tsx` — custom 404 for invalid org IDs
 - **Invitation not-found page**: `apps/web/app/(dashboard)/organizations/invitations/[token]/not-found.tsx` — custom 404 for invalid/expired invitations
 - **Admin loading skeleton**: `apps/web/app/(admin)/admin/loading.tsx` — skeleton UI shown while admin pages load
