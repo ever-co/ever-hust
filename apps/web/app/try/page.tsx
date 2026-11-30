@@ -28,7 +28,8 @@ function TryFlow() {
 
     (async () => {
       try {
-        // Reuse an existing session if the visitor already has one.
+        // Reuse an existing session if the visitor already has one. A signed-in
+        // (non-guest) user then only gets the text pre-filled (lib/deep-link.ts).
         const { data } = await authClient.getSession();
         if (!data?.session) {
           const res = (await authClient.signIn.anonymous()) as {
