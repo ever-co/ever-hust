@@ -33,6 +33,8 @@ import {
   updateMemberRoleSchema,
   brandingConfigSchema,
   orgAiConfigSchema,
+  limitQueryParam,
+  offsetQueryParam,
   parseBody,
 } from "../api-schemas";
 
@@ -280,6 +282,27 @@ describe("int4 id bounds", () => {
     expect(alertPatchSchema.safeParse({ id: 2147483648 }).success).toBe(false);
     expect(alertDeleteSchema.safeParse({ id: 2147483647 }).success).toBe(true);
     expect(alertDeleteSchema.safeParse({ id: 2147483648 }).success).toBe(false);
+  });
+});
+
+describe("list limit and offset query parameters", () => {
+  it("limitQueryParam takes whole numbers from 1 to the max and defaults when missing", () => {
+    const limit = limitQueryParam(25, 100);
+    expect(limit.parse(undefined)).toBe(25);
+    expect(limit.parse("1")).toBe(1);
+    expect(limit.parse("100")).toBe(100);
+    for (const bad of ["0", "101", "1.5", "1e19", "abc"]) {
+      expect(limit.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it("offsetQueryParam takes whole numbers from 0 to INT4_MAX and defaults to 0", () => {
+    expect(offsetQueryParam.parse(undefined)).toBe(0);
+    expect(offsetQueryParam.parse("0")).toBe(0);
+    expect(offsetQueryParam.parse("2147483647")).toBe(2147483647);
+    for (const bad of ["-1", "1.5", "2147483648", "1e19", "10000000000000000000", "abc"]) {
+      expect(offsetQueryParam.safeParse(bad).success).toBe(false);
+    }
   });
 });
 

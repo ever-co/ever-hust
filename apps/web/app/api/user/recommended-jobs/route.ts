@@ -3,7 +3,8 @@ import { and, eq, desc, sql } from "drizzle-orm";
 import type { NextResponse } from "next/server";
 import { requireSessionUser } from "../../../../lib/get-session-user";
 import { applyRateLimit } from "../../../../lib/rate-limit";
-import { apiSuccess, apiError } from "../../../../lib/api-response";
+import { apiSuccess, apiBadRequest, apiError } from "../../../../lib/api-response";
+import { recommendedJobsQuerySchema } from "../../../../lib/api-schemas";
 
 /**
  * "Best for me" recommendations (spec #3 — personalised ranking).
@@ -24,8 +25,14 @@ export async function GET(req: Request) {
   if (rateLimited) return rateLimited;
 
   const url = new URL(req.url);
-  const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 25, 1), 100);
-  const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0);
+  const queryParsed = recommendedJobsQuerySchema.safeParse({
+    limit: url.searchParams.get("limit") ?? undefined,
+    offset: url.searchParams.get("offset") ?? undefined,
+  });
+  if (!queryParsed.success) {
+    return apiBadRequest("Invalid query parameters");
+  }
+  const { limit, offset } = queryParsed.data;
 
   try {
     const [results, countResult] = await Promise.all([

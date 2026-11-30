@@ -79,6 +79,8 @@ migration `0003`) + the `funnel-snapshots` scheduled Trigger.dev task
 (`packages/triggers/src/funnel-snapshots.ts`, `processFunnelSnapshots`, daily 02:00 UTC) compute each
 user's funnel and persist a row — turning the on-demand funnel into a **time series**. Read via
 `GET /api/user/funnel/history` (authed; covered by `tests/e2e/authed/funnel-history.authed.spec.ts`).
+`?limit=` is a whole number from 1 to 365 (default 90); anything else answers 400
+"Invalid query parameters" before any query.
 
 **Still deferred:**
 - Conversion **by segment** (score band / family / source / comp / remote), time-in-stage, and the

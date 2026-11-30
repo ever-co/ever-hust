@@ -280,6 +280,8 @@ LEFT JOINs the signed-in user's `evaluations` and ranks the corpus by fit score 
 first, highest first; the rest by recency). The jobs canvas exposes a "Best for me" toggle
 (`JobsCanvas` `sortMode`/`onSortModeChange`) wired in `apps/web/app/(dashboard)/jobs/page.tsx`.
 Covered by `tests/e2e/authed/recommended.authed.spec.ts` (seeded high-fit eval ranks first).
+`?limit=` is a whole number from 1 to 100 (default 25) and `?offset=` one from 0 to 2147483647
+(default 0); anything else answers 400 "Invalid query parameters" before any query.
 
 **Deferred (per the spec's "Out (later epics)" scope):**
 
