@@ -11,6 +11,7 @@ import { ChatHistory } from "./chat-history";
 import { AgentStatus, type AgentState } from "./agent-status";
 import { useChatPersistence } from "@/hooks/use-chat-persistence";
 import { createLimitAwareFetch, classifyChatError } from "@/lib/chat-error";
+import { markToolCallsHandled, takeNewToolOutputs } from "@/lib/chat-tool-outputs";
 import { PAYMENTS_ENABLED } from "@/lib/payments";
 import { refreshUsageStats } from "@/lib/usage-stats-query";
 import { MessageSquarePlus, RefreshCcw, ArrowDown, Sparkles } from "lucide-react";
@@ -55,6 +56,8 @@ export function ChatPanel({ onToolResult, onCoverLetter, initialPrompt, initialP
   const [activeToolName, setActiveToolName] = useState<string | undefined>();
   const coverLetterPending = useRef(false);
   const hasCreatedSession = useRef(false);
+  // Tool calls whose output went to the canvas (or that came from history): each one once.
+  const handledToolCallIds = useRef(new Set<string>());
   // Pre-fill input from deep link (?job=123) or Compare→Chat / Cover Letter flow.
   // Tracks the last consumed prompt so the same prompt isn't injected twice,
   // but a *new* prompt from context always works — even mid-conversation.
@@ -88,14 +91,13 @@ export function ChatPanel({ onToolResult, onCoverLetter, initialPrompt, initialP
     // UUID ids so persisted user messages satisfy the chat_messages UUID primary
     // key and the save route's id.uuid() schema (AI SDK's default ids aren't UUIDs).
     generateId: () => crypto.randomUUID(),
+    // Runs when a tool call's input arrives, before the server runs the tool: toolCall.input
+    // is the model's arguments, not the result. Results reach the canvas from the effect below.
     onToolCall: ({ toolCall }) => {
       // Show which tool is running in the status indicator
       setAgentState("tool-running");
       setActiveToolName(toolCall.toolName);
 
-      if (onToolResult && toolCall.toolName) {
-        onToolResult(toolCall.toolName, toolCall.input);
-      }
       // Track when cover letter tool is called
       if (toolCall.toolName === "generateCoverLetter") {
         coverLetterPending.current = true;
@@ -111,6 +113,13 @@ export function ChatPanel({ onToolResult, onCoverLetter, initialPrompt, initialP
   });
 
   const isLoading = status === "streaming" || status === "submitted";
+
+  // Hand each tool's output to the canvas once, when its part reaches "output-available".
+  useEffect(() => {
+    for (const { toolName, output } of takeNewToolOutputs(messages, handledToolCallIds.current)) {
+      onToolResult?.(toolName, output);
+    }
+  }, [messages, onToolResult]);
 
   // Pre-fill input from deep link (?job=123) or Compare→Chat / Cover Letter flow.
   // Tracks the last consumed prompt so the same prompt isn't injected twice,
@@ -289,6 +298,8 @@ export function ChatPanel({ onToolResult, onCoverLetter, initialPrompt, initialP
             ? [{ type: "text" as const, text: m.content }]
             : [],
         }));
+        // A past session's tool results are not replayed onto the canvas
+        markToolCallsHandled(restored, handledToolCallIds.current);
         setMessages(restored);
         hasCreatedSession.current = true;
       } else {

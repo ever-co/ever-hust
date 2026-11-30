@@ -20,7 +20,9 @@ export const favoriteJobTool = tool({
     userId: z.string().optional(),
   }),
   execute: async ({ jobId, userId }) => {
-    if (!userId) return { jobId, favorited: false, message: "Not authenticated" };
+    // No `favorited` on this or the error result: the state is unknown, and the chat hands the
+    // result to the jobs canvas, which would clear the heart of a job that is still a favorite
+    if (!userId) return { jobId, message: "Not authenticated" };
 
     try {
     // Use a transaction to prevent TOCTOU race conditions when toggling
@@ -75,7 +77,7 @@ export const favoriteJobTool = tool({
     return { jobId, ...result };
     } catch (err) {
       console.error("[favorite-job] execute failed:", err instanceof Error ? err.message : err);
-      return { jobId, favorited: false, message: "Something went wrong while updating favorites. Please try again." };
+      return { jobId, message: "Something went wrong while updating favorites. Please try again." };
     }
   },
 });

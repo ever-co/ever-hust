@@ -159,7 +159,10 @@ export function useCanvasSync() {
         }
 
         case "favoriteJob": {
-          const favResult = data as { jobId: number; favorited: boolean };
+          const favResult = data as { jobId: number; favorited?: unknown };
+          // Only a definite answer moves the heart: an error or signed-out result has no
+          // `favorited`, and the job may well still be a favorite.
+          if (typeof favResult.favorited !== "boolean") break;
           setState((prev) => {
             const newFavorites = new Set(prev.favoritedJobIds);
             if (favResult.favorited) {
