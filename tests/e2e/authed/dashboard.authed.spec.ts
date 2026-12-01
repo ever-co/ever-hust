@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+// This `test` has a `request` that waits out a 429: every authed spec shares one rate-limit budget.
+import { test, expect } from "../helpers/rate-limit";
 
 // Authenticated via the storage state produced by the `setup` project (auth.setup.ts).
 test.use({ storageState: "tests/e2e/.auth/user.json" });

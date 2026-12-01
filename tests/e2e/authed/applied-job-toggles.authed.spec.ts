@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+// This `test` has a `request` that waits out a 429: every authed spec shares one rate-limit budget.
+import { test, expect } from "../helpers/rate-limit";
 import { db, users, userJobs } from "@ever-hust/db";
 import { and, eq } from "drizzle-orm";
 
