@@ -40,6 +40,7 @@ export class ChatRequestError extends Error {
 export type ChatErrorKind =
   | "auth"
   | "upgrade-limit"
+  | "payload-too-large"
   | "rate-limit"
   | "network"
   | "unknown";
@@ -82,6 +83,19 @@ export function classifyChatError(error: unknown): ClassifiedChatError {
         ? error
         : "");
   const msg = rawMessage.toLowerCase();
+
+  // The chat's newest messages are over the route's 500K-character cap (limitType "payload").
+  // ChatPanel already trims older messages (trimChatHistory), so sending again fails the same
+  // way: show the server's "start a new conversation" message and no Retry.
+  if (limitType === "payload") {
+    return {
+      kind: "payload-too-large",
+      title: "This chat is too large to continue",
+      description:
+        serverMessage || rawMessage || "Please start a new conversation to keep chatting.",
+      canRetry: false,
+    };
+  }
 
   // Daily free-tier message cap → surface the server's exact copy + upgrade CTA.
   // Detected by the structured limitType, or by the message text as a fallback.

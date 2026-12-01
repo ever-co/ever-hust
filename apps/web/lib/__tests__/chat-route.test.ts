@@ -42,6 +42,7 @@ jest.mock("@ever-hust/db", () => {
 jest.mock("drizzle-orm", () => ({ eq: () => ({}) }));
 
 import { POST } from "../../app/api/ai/chat/route";
+import { trimChatHistory } from "../chat-history-window";
 import { MAX_CHAT_PAYLOAD_CHARS } from "../constants";
 
 type Message = {
@@ -163,6 +164,44 @@ describe("POST /api/ai/chat", () => {
 
     expect(res.status).toBe(200);
     expect(mockCreateOrchestratorStream).toHaveBeenCalledTimes(1);
+  });
+
+  describe("payload cap (T-3004)", () => {
+    // 15 searches with 25 results each, as useChat holds them after a long job hunt: 31
+    // messages, well within the 100-message cap, but over 500K characters.
+    function fifteenSearches(): Message[] {
+      const messages: Message[] = [];
+      for (let n = 0; n < 15; n++) {
+        messages.push(userText(`u${n}`, `Show me more roles, page ${n + 1}`));
+        messages.push(searchTurn(n));
+      }
+      messages.push(userText("u-last", "Which of these pay the most?"));
+      return messages;
+    }
+
+    it("marks the too-large 400 with limitType payload", async () => {
+      const res = await chat(fifteenSearches());
+
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { error: string; details?: unknown };
+      expect(body.error).toBe(
+        "Total message content is too large. Please start a new conversation or remove older messages.",
+      );
+      expect(body.details).toEqual({ limitType: "payload" });
+      expect(mockCreateOrchestratorStream).not.toHaveBeenCalled();
+    });
+
+    it("streams the same chat once ChatPanel's trimChatHistory has cut it", async () => {
+      const messages = fifteenSearches();
+      const sent = trimChatHistory(messages);
+
+      expect(sent.length).toBeLessThan(messages.length);
+      expect(sent[0]!.role).toBe("user");
+      expect(sent[sent.length - 1]!.id).toBe("u-last");
+      const res = await chat(sent);
+      expect(res.status).toBe(200);
+      expect(mockCreateOrchestratorStream).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("returns 400 for a client message with role system and never calls the model", async () => {
