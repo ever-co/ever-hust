@@ -147,7 +147,9 @@ export function ReferralProgramCard() {
         try {
           await navigator.share({
             title: `Join ${APP_NAME}`,
-            text: `Check out ${APP_NAME} - an AI-powered job search platform! Sign up with my referral link and we both earn credits.`,
+            // Only the referrer is credited when the friend redeems the code
+            // (api/referrals/redeem), so this promises the friend nothing.
+            text: `Check out ${APP_NAME} - an AI-powered job search platform! Sign up with my referral link.`,
             url: link,
           });
         } catch (err) {
@@ -184,8 +186,9 @@ export function ReferralProgramCard() {
     inviteMutation.mutate(trimmed);
   }, [inviteEmail, inviteMutation]);
 
-  // Compute stats from referrals (exclude the placeholder entry without an email)
-  const sentInvites = data
+  // Compute stats from referrals (exclude the placeholder entry without an email).
+  // Each invite row is a link the user created: api/referrals/invite sends nothing.
+  const inviteLinksCreated = data
     ? data.referrals.filter((r) => r.referredEmail !== null).length
     : 0;
   const successfulReferrals = data
@@ -381,7 +384,8 @@ export function ReferralProgramCard() {
           <div className="flex items-center gap-1.5 text-muted-foreground">
             <Send className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
-              {sentInvites} invite{sentInvites !== 1 ? "s" : ""} sent
+              {inviteLinksCreated} invite link
+              {inviteLinksCreated !== 1 ? "s" : ""} created
             </span>
           </div>
           <div className="flex items-center gap-1.5 text-muted-foreground">
@@ -394,7 +398,7 @@ export function ReferralProgramCard() {
         </div>
 
         {/* Referral List */}
-        {sentInvites > 0 && (
+        {inviteLinksCreated > 0 && (
           <>
             <Separator className="my-4" />
             <div>
