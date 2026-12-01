@@ -31,17 +31,26 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 // extra breakpoints can make the provider refuse the call, so only the server may set them.
 const CACHE_CONTROL_KEYS = new Set(["cache_control", "cacheControl"]);
 
+// JSON.parse keeps a "__proto__" key as an own property. Assigned with `obj[key] = value` it sets
+// the object's prototype instead, and the providers read `providerOptions.openrouter` (or
+// `.anthropic`) through that prototype, so a cache_control under it reached the request.
+const isDroppedKey = ([key]: [string, unknown]) =>
+  CACHE_CONTROL_KEYS.has(key) || key === "__proto__";
+
 // Provider metadata is { [provider]: { [option]: value } }. Keep everything but the cache keys
-// (reasoning signatures and details must go back to the provider unchanged).
+// (reasoning signatures and details must go back to the provider unchanged). Object.fromEntries
+// defines own properties, so no key can set a prototype.
 function withoutCacheControl(metadata: Record<string, unknown>): Record<string, unknown> {
-  const kept: Record<string, unknown> = {};
-  for (const [provider, options] of Object.entries(metadata)) {
-    if (CACHE_CONTROL_KEYS.has(provider)) continue;
-    kept[provider] = isPlainObject(options)
-      ? Object.fromEntries(Object.entries(options).filter(([key]) => !CACHE_CONTROL_KEYS.has(key)))
-      : options;
-  }
-  return kept;
+  return Object.fromEntries(
+    Object.entries(metadata)
+      .filter((entry) => !isDroppedKey(entry))
+      .map(([provider, options]) => [
+        provider,
+        isPlainObject(options)
+          ? Object.fromEntries(Object.entries(options).filter((entry) => !isDroppedKey(entry)))
+          : options,
+      ]),
+  );
 }
 
 // convertToModelMessages turns a part's providerMetadata (a tool part's callProviderMetadata)

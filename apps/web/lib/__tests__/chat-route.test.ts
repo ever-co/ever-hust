@@ -336,5 +336,38 @@ describe("POST /api/ai/chat", () => {
         ],
       });
     });
+
+    it("does not let a __proto__ key carry cache control past the strip", async () => {
+      // Raw JSON: an object literal would set the prototype, but JSON.parse keeps "__proto__" as
+      // an own key, as it does for a real request body.
+      const cache = JSON.stringify(cacheControl);
+      const metadata = `{"__proto__":{"openrouter":{"cache_control":${cache}},"anthropic":{"cacheControl":${cache}}}}`;
+      const body =
+        `{"messages":[{"id":"u1","role":"user","parts":[{"type":"text","text":"search"}]},` +
+        `{"id":"a1","role":"assistant","parts":[{"type":"reasoning","text":"think","providerMetadata":${metadata}},` +
+        `{"type":"tool-searchJobs","toolCallId":"call-1","state":"output-available","input":{"keywords":"x"},` +
+        `"output":{"jobs":[]},"callProviderMetadata":${metadata}}]},` +
+        `{"id":"u2","role":"user","parts":[{"type":"text","text":"more"}]}]}`;
+      const res = await POST(
+        new Request("http://localhost/api/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+        }),
+      );
+
+      expect(res.status).toBe(200);
+      const messages = modelMessages();
+      const options = [...(messages[1]?.content ?? []), ...(messages[2]?.content ?? [])].map(
+        (part) => part.providerOptions as Record<string, Record<string, unknown> | undefined>,
+      );
+      expect(options).toHaveLength(3); // reasoning, tool call, tool result
+      for (const providerOptions of options) {
+        // The providers read these exact paths (OpenRouter and Anthropic getCacheControl).
+        expect(Object.getPrototypeOf(providerOptions)).toBe(Object.prototype);
+        expect(providerOptions.openrouter?.cache_control).toBeUndefined();
+        expect(providerOptions.anthropic?.cacheControl).toBeUndefined();
+      }
+    });
   });
 });
