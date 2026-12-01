@@ -3,6 +3,7 @@
 export const maxDuration = 60;
 
 import { MAX_CHAT_PAYLOAD_CHARS } from "@/lib/constants";
+import { chatMessagePayloadChars } from "@/lib/chat-history-window";
 
 import { createOrchestratorStream, getModelWithSelection, getOrgAiConfig, mergeOrgConfig, ensureMonthlyGrant, getCreditBalance, type FallbackState } from "@ever-hust/ai";
 import type { ByokProviderId } from "@ever-hust/plugin";
@@ -88,23 +89,22 @@ export async function POST(req: Request) {
     return apiBadRequest("Invalid request body", parsed.error.flatten());
   }
 
-  // Measure the whole of what each message hands the model: its `parts` (AI SDK v6),
-  // or the legacy `content` string when it has none, as normalised below. Reasoning
-  // parts and tool inputs and outputs reach the model too, so counting only text parts
-  // let a client send any amount on the platform key.
-  const payloadChars = (m: { content?: string; parts?: unknown[] }): number =>
-    JSON.stringify(m.parts ?? m.content ?? "").length;
-
   // Guard against oversized payloads: 100 messages of up to 200 parts each could
   // otherwise carry megabytes. Cap the aggregate at 500K chars (~500KB) to avoid
-  // excessive memory and token costs.
+  // excessive memory and token costs. chatMessagePayloadChars measures the whole of what
+  // each message hands the model (parts, or the legacy content), and ChatPanel trims the
+  // history with the same measure (trimChatHistory), so only a newest turn that is too
+  // large by itself gets here.
   const totalChars = parsed.data.messages.reduce(
-    (sum, m) => sum + payloadChars(m),
+    (sum, m) => sum + chatMessagePayloadChars(m),
     0
   );
   if (totalChars > MAX_CHAT_PAYLOAD_CHARS) {
+    // limitType is what the chat panel keys on (lib/chat-error.ts) to show this message
+    // without a Retry, which would send the same messages again.
     return apiBadRequest(
-      "Total message content is too large. Please start a new conversation or remove older messages."
+      "Total message content is too large. Please start a new conversation or remove older messages.",
+      { limitType: "payload" },
     );
   }
 

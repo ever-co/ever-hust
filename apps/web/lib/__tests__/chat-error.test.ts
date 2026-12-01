@@ -43,6 +43,42 @@ describe("classifyChatError", () => {
     expect(result.upgradeHref).toBeUndefined();
   });
 
+  it("shows the server's payload-too-large message with no Retry (T-3004)", () => {
+    // POST /api/ai/chat answers this 400 when the chat's newest messages are over 500K
+    // characters. Retry sent the same messages again, so it failed the same way, and the
+    // panel showed "Something went wrong" instead of telling the user to start a new chat.
+    const serverMessage =
+      "Total message content is too large. Please start a new conversation or remove older messages.";
+    const result = classifyChatError(
+      new ChatRequestError(serverMessage, { status: 400, limitType: "payload" }),
+    );
+    expect(result.kind).toBe("payload-too-large");
+    expect(result.title).toBe("This chat is too large to continue");
+    expect(result.description).toBe(serverMessage);
+    expect(result.canRetry).toBe(false);
+    expect(result.upgradeHref).toBeUndefined();
+  });
+
+  it("reads the payload 400 from the chat route's response body", async () => {
+    const serverMessage =
+      "Total message content is too large. Please start a new conversation or remove older messages.";
+    const wrapped = createLimitAwareFetch(
+      async () =>
+        new Response(
+          JSON.stringify({ error: serverMessage, details: { limitType: "payload" } }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        ),
+    );
+    const error = await wrapped("/api/ai/chat").catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ChatRequestError);
+    expect(classifyChatError(error)).toMatchObject({
+      title: "This chat is too large to continue",
+      description: serverMessage,
+      canRetry: false,
+    });
+  });
+
   it("classifies auth errors", () => {
     expect(classifyChatError(new ChatRequestError("Unauthorized", { status: 401 })).kind).toBe(
       "auth",

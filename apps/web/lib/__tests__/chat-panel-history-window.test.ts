@@ -5,11 +5,13 @@
  * request body" on every send. The panel now gives the transport a
  * prepareSendMessagesRequest that keeps the newest messages (trimChatHistory,
  * chat-history-window.test.ts) and the id, trigger and messageId it sends by default.
+ * The newest messages it sends also fit the route's 500K-character cap (T-3004).
  */
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { chatRequestSchema, MAX_MESSAGES_PER_REQUEST } from "../api-schemas";
+import { MAX_CHAT_PAYLOAD_CHARS } from "../constants";
 
 const mockTransportOptions = jest.fn();
 jest.mock("ai", () => ({
@@ -173,6 +175,49 @@ describe("ChatPanel transport", () => {
     const sent = body.messages as Message[];
     expect(sent).toHaveLength(MAX_MESSAGES_PER_REQUEST);
     expect(sent[sent.length - 1]!.id).toBe("m149");
+    expect(chatRequestSchema.safeParse(body).success).toBe(true);
+  });
+
+  it("sends the newest messages of a chat over the payload cap, within it", async () => {
+    const options = transportOptions();
+    // 40 messages; each of the 20 answers carries a 40K-character tool output: 800K in all.
+    const all: Message[] = conversation(40).map((m) =>
+      m.role === "assistant"
+        ? {
+            ...m,
+            parts: [
+              {
+                type: "tool-searchJobs",
+                toolCallId: `call-${m.id}`,
+                state: "output-available",
+                input: { keywords: "engineer" },
+                output: { jobs: [{ description: "x".repeat(40_000) }] },
+              },
+              ...m.parts,
+            ],
+          }
+        : m,
+    );
+    const chars = (messages: Message[]) =>
+      messages.reduce((sum, m) => sum + JSON.stringify(m.parts).length, 0);
+    expect(chars(all)).toBeGreaterThan(MAX_CHAT_PAYLOAD_CHARS);
+
+    const { body } = await options.prepareSendMessagesRequest!({
+      api: "/api/ai/chat",
+      id: "chat-4",
+      messages: all,
+      requestMetadata: undefined,
+      body: undefined,
+      credentials: undefined,
+      headers: undefined,
+      trigger: "submit-message",
+      messageId: undefined,
+    });
+
+    const sent = body.messages as Message[];
+    expect(chars(sent)).toBeLessThanOrEqual(MAX_CHAT_PAYLOAD_CHARS);
+    expect(sent[0]!.role).toBe("user");
+    expect(sent[sent.length - 1]!.id).toBe("m39");
     expect(chatRequestSchema.safeParse(body).success).toBe(true);
   });
 

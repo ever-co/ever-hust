@@ -85,8 +85,9 @@ export function ChatPanel({ onToolResult, onCoverLetter, initialPrompt, initialP
         // 429) instead of the AI SDK's generic failure.
         fetch: createLimitAwareFetch(),
         // useChat hands over every message it holds; the chat route takes at most
-        // MAX_MESSAGES_PER_REQUEST, so send the newest ones. id, trigger and messageId
-        // are what the transport sends by default.
+        // MAX_MESSAGES_PER_REQUEST messages and MAX_CHAT_PAYLOAD_CHARS characters, so send
+        // the newest ones that fit both. id, trigger and messageId are what the transport
+        // sends by default.
         prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => ({
           body: { ...body, id, messages: trimChatHistory(messages), trigger, messageId },
         }),
