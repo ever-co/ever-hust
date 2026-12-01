@@ -12,6 +12,7 @@ import { AgentStatus, type AgentState } from "./agent-status";
 import { useChatPersistence } from "@/hooks/use-chat-persistence";
 import { createLimitAwareFetch, classifyChatError } from "@/lib/chat-error";
 import { markToolCallsHandled, takeNewToolOutputs } from "@/lib/chat-tool-outputs";
+import { restorePersistedMessages } from "@/lib/chat-restore";
 import { PAYMENTS_ENABLED } from "@/lib/payments";
 import { refreshUsageStats } from "@/lib/usage-stats-query";
 import { MessageSquarePlus, RefreshCcw, ArrowDown, Sparkles } from "lucide-react";
@@ -290,14 +291,9 @@ export function ChatPanel({ onToolResult, onCoverLetter, initialPrompt, initialP
     async (sessionId: string) => {
       const persisted = await loadMessages(sessionId);
       if (persisted.length > 0) {
-        const restored = persisted.map((m) => ({
-          id: m.id,
-          role: m.role as "user" | "assistant" | "system",
-          content: m.content ?? "",
-          parts: m.content
-            ? [{ type: "text" as const, text: m.content }]
-            : [],
-        }));
+        // Rows the chat route would refuse (no text, or a system/tool role) are left out:
+        // useChat sends every message with the next one, so one of them failed them all.
+        const restored = restorePersistedMessages(persisted);
         // A past session's tool results are not replayed onto the canvas
         markToolCallsHandled(restored, handledToolCallIds.current);
         setMessages(restored);

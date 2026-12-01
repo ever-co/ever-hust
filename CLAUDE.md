@@ -111,6 +111,7 @@ For a member of an organization with an active AI config, the chat route passes 
 - **Route Groups**: `(marketing)` for public pages, `(auth)` for login/signup, `(dashboard)` for authenticated pages
 - **Proxy** (`apps/web/proxy.ts`): Checks BetterAuth session cookie for protected routes (`/chat`, `/jobs`, `/profile`, `/settings`, `/applications`, `/favorites`), applies security headers (CSP, HSTS, etc.) to all responses. Migrated from `middleware.ts` per Next.js 16.1 convention.
 - **Auth catch-all**: `apps/web/app/api/auth/[...all]/route.ts` proxies to BetterAuth
+- **Referral links**: there is no `/signup` page; sign-up is the login page with `?mode=signup`. `buildReferralLink` (`apps/web/lib/referral-link.ts`) gives `<origin>/login?mode=signup&ref=<code>` to `POST /api/referrals/invite` and the settings referral card; the login page stores `ref` in localStorage and `useReferralRedeem` redeems it after sign-in. Links used to point at `/signup` and opened the not-found page, so no referral was ever credited; `next.config.ts` redirects `/signup` (307, query kept) to `/login?mode=signup` for links already sent. `tests/e2e/auth.spec.ts` follows such a link
 - **Production build**: 72 routes total (62 static/dynamic pages + API routes)
 - **Job not-found page**: `apps/web/app/(dashboard)/jobs/[id]/not-found.tsx` — custom 404 page for invalid job IDs. `/jobs/[id]` parses the segment with `parsePositiveIntId` and calls `notFound()` (metadata title "Job Not Found") for null before any query, so `/jobs/1.5`, `/jobs/Infinity`, `/jobs/2147483648` and `/jobs/1e3` get this page; they used to reach Postgres (the jobs error page) or, for `1e3`, open job 1000
 - **Organization not-found page**: `apps/web/app/(dashboard)/organizations/[orgId]/not-found.tsx` — custom 404 for invalid org IDs
@@ -191,7 +192,7 @@ Located in `apps/web/hooks/`. Key hooks:
 - `useCanvasSync` — Manages jobs canvas state, syncs AI tool results to canvas
 - `useRealtimeJobs` — Supabase Realtime subscription for live job updates with auto-reconnection (3 attempts with exponential backoff)
 - `useFavorites` — Favorite job management
-- `useChatPersistence` — Chat session persistence
+- `useChatPersistence` — Chat session persistence. It saves each message's text only (`extractMessageText`), so an assistant turn that had only tool parts (Stop pressed while a tool ran, or a turn that ended on the 5-step limit) is saved with content null. `ChatPanel` restores a session from history through `restorePersistedMessages` (`apps/web/lib/chat-restore.ts`), which leaves out rows with no text and any `system` or `tool` row: useChat sends every message it holds with the next one, and `chatRequestSchema` refuses both, so one such row made every later message in that conversation answer 400. `apps/web/lib/__tests__/chat-panel-restore-session.test.ts` opens a session through the panel
 - `useKeyboardShortcuts` — Global keyboard shortcut management
 - `useReferralRedeem` — Auto-redeems referral codes stored in localStorage after authentication
 

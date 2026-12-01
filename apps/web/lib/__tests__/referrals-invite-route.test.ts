@@ -68,6 +68,10 @@ describe("POST /api/referrals/invite", () => {
     const row = db.referralRows.find((r) => r.referredEmail === "a@example.com");
     expect(row?.referralCode).toBe(body.referralCode);
     expect(body.referralCode).not.toBe(EXISTING_CODE);
-    expect(body.referralLink).toMatch(new RegExp(`/signup\\?ref=${body.referralCode}$`));
+    // The app has no /signup page: the link opens the login page in sign-up
+    // mode, which stores the ref code (T-2974).
+    expect(body.referralLink).toMatch(
+      new RegExp(`/login\\?mode=signup&ref=${body.referralCode}$`),
+    );
   });
 });
