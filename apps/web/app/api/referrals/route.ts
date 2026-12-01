@@ -55,7 +55,7 @@ export async function GET(req: Request) {
     // Redeeming a code credits its row, so once a friend has used it the user
     // gets a new placeholder, and later friends are credited too. Invite rows
     // (POST /api/referrals/invite) hold a code made for one email and are
-    // never shown here.
+    // never returned as this code; a pending invite's code is on its own row.
     const [placeholder] = await db
       .select({ referralCode: referrals.referralCode })
       .from(referrals)
@@ -106,6 +106,15 @@ export async function GET(req: Request) {
         id: r.id,
         referredEmail: r.referredEmail,
         status: r.status,
+        // A pending invite's own code, so the card can show its link again
+        // after a reload (POST /invite returns it only once). Rows are the
+        // caller's own (referrerId above). Every other row gets null: a used
+        // code is no use to share, and the placeholder's code is the
+        // top-level referralCode.
+        referralCode:
+          r.referredEmail !== null && r.status === "pending"
+            ? r.referralCode
+            : null,
         creditAmount: r.creditAmount,
         createdAt: r.createdAt.toISOString(),
         completedAt: r.completedAt?.toISOString() ?? null,
