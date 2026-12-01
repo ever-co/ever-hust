@@ -1,5 +1,5 @@
 import { db, chatSessions, chatMessages } from "@ever-hust/db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, sql } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireSessionUser } from "../../../../../../lib/get-session-user";
 import { applyRateLimit } from "../../../../../../lib/rate-limit";
@@ -70,6 +70,10 @@ export async function GET(
 
     // The newest rows, then back into time order: ordering ascending before the limit
     // restored a longer conversation without its newest messages (T-2998).
+    // A turn's user and assistant rows are saved in one INSERT, so they share created_at.
+    // Postgres returns tied rows in any order, and reversing a descending list put most
+    // answers above their question. ctid (where the row sits in the table; chat rows are
+    // never updated) keeps the order they were saved in.
     const newestFirst = await db
       .select({
         id: chatMessages.id,
@@ -82,7 +86,7 @@ export async function GET(
       })
       .from(chatMessages)
       .where(eq(chatMessages.sessionId, sessionId))
-      .orderBy(desc(chatMessages.createdAt))
+      .orderBy(desc(chatMessages.createdAt), desc(sql`ctid`))
       .limit(500);
     const messages = newestFirst.reverse();
 
