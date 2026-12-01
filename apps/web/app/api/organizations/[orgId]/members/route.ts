@@ -10,7 +10,7 @@ import {
   isDeduplicatedEmail,
   sendOrganizationInvitationEmail,
 } from "@ever-hust/email";
-import { eq, and, count, sql } from "drizzle-orm";
+import { eq, and, count, desc, gt, lte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { requireOrgMember, requireOrgRole } from "../../../../../lib/auth-org";
 import { applyRateLimit } from "../../../../../lib/rate-limit";
@@ -72,7 +72,8 @@ export async function GET(
       .where(eq(organizationMembers.organizationId, orgId))
       .limit(200);
 
-    // Also fetch pending invitations if user is owner/admin
+    // Also fetch pending invitations if user is owner/admin. An expired one stays `pending` until
+    // someone tries to use it, so leave it out by its expiry.
     let invitations: Array<{
       id: number;
       email: string;
@@ -96,7 +97,8 @@ export async function GET(
         .where(
           and(
             eq(organizationInvitations.organizationId, orgId),
-            eq(organizationInvitations.status, "pending")
+            eq(organizationInvitations.status, "pending"),
+            gt(organizationInvitations.expiresAt, new Date())
           )
         )
         .limit(200);
@@ -193,21 +195,30 @@ export async function POST(
       }
     }
 
-    // Check for existing pending invitation
+    // Check for existing pending invitation. Nothing else expires one the invitee never opened, so
+    // it blocks a new invite only while it is still valid; the latest expiry decides.
+    const pendingForEmail = and(
+      eq(organizationInvitations.organizationId, orgId),
+      sql`lower(${organizationInvitations.email}) = ${body.email}`,
+      eq(organizationInvitations.status, "pending")
+    );
+    const now = new Date();
     const [existingInvitation] = await db
-      .select({ id: organizationInvitations.id })
+      .select({ id: organizationInvitations.id, expiresAt: organizationInvitations.expiresAt })
       .from(organizationInvitations)
-      .where(
-        and(
-          eq(organizationInvitations.organizationId, orgId),
-          sql`lower(${organizationInvitations.email}) = ${body.email}`,
-          eq(organizationInvitations.status, "pending")
-        )
-      )
+      .where(pendingForEmail)
+      .orderBy(desc(organizationInvitations.expiresAt))
       .limit(1);
 
     if (existingInvitation) {
-      return apiBadRequest("An invitation is already pending for this email");
+      if (existingInvitation.expiresAt > now) {
+        return apiBadRequest("An invitation is already pending for this email");
+      }
+      // It expired unopened: mark it (and any older stale copy) expired, then invite again.
+      await db
+        .update(organizationInvitations)
+        .set({ status: "expired" })
+        .where(and(pendingForEmail, lte(organizationInvitations.expiresAt, now)));
     }
 
     // Generate a secure token
