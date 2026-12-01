@@ -280,3 +280,88 @@ describe("ReferralProgramCard: Invite a Friend", () => {
     expect(button("Copy invite link")).toBeUndefined();
   });
 });
+
+/**
+ * T-3017: the invite link lived only in the card's state after the POST, so once
+ * the user reloaded or left the page the invite showed as Pending with no link,
+ * and the only way out was a second invite for the same email. GET
+ * /api/referrals now returns the code of each pending invite on its row, and
+ * the referral list shows that invite's link with Copy and Share.
+ */
+describe("ReferralProgramCard: pending invites from GET /api/referrals", () => {
+  const PAL_LINK = `${ORIGIN}/login?mode=signup&ref=PAL777`;
+  // What GET /api/referrals answers (route.ts): only pending invite rows carry a code.
+  const WITH_INVITES = {
+    referralCode: "MINE01",
+    referrals: [
+      {
+        id: 1,
+        referredEmail: null,
+        status: "pending",
+        referralCode: null,
+        creditAmount: 0,
+        createdAt: "2026-11-28T10:00:00.000Z",
+        completedAt: null,
+      },
+      {
+        id: 2,
+        referredEmail: "pal@example.com",
+        status: "pending",
+        referralCode: "PAL777",
+        creditAmount: 0,
+        createdAt: "2026-11-29T10:00:00.000Z",
+        completedAt: null,
+      },
+      {
+        id: 3,
+        referredEmail: "done@example.com",
+        status: "credited",
+        referralCode: null,
+        creditAmount: 50,
+        createdAt: "2026-11-27T10:00:00.000Z",
+        completedAt: "2026-11-30T10:00:00.000Z",
+      },
+    ],
+    credits: { balance: 50, totalEarned: 50, totalSpent: 0 },
+  };
+
+  beforeEach(() => {
+    client.setQueryData(["referrals"], WITH_INVITES);
+  });
+
+  it("shows a pending invite's link with copy and share buttons on a fresh render", () => {
+    const html = render();
+
+    expect(html).toContain("https://app.hust.so/login?mode=signup&amp;ref=PAL777");
+    expect(button("Copy link for pal@example.com")).toBeDefined();
+    expect(button("Share link for pal@example.com")).toBeDefined();
+    // Nothing came from the invite form: the link is the one GET returned.
+    expect(input("Invite link for pal@example.com")).toBeUndefined();
+    // A credited invite has no link to pass on.
+    expect(button("Copy link for done@example.com")).toBeUndefined();
+    expect(button("Share link for done@example.com")).toBeUndefined();
+  });
+
+  it("Copy puts that invite's link on the clipboard", async () => {
+    render();
+
+    jest.useFakeTimers();
+    try {
+      await (button("Copy link for pal@example.com")!.onClick as () => Promise<void>)();
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith(PAL_LINK);
+    } finally {
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+    }
+  });
+
+  it("Share hands that invite's link to the share sheet", async () => {
+    render();
+
+    await (button("Share link for pal@example.com")!.onClick as () => Promise<void>)();
+
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: PAL_LINK }));
+  });
+});
