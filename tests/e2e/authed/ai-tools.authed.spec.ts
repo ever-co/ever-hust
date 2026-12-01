@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { skipIfProviderFailed, streamAiFallback, streamToolNames } from "../helpers/live-llm";
+import { freeFallbackWithoutToolCall, skipIfProviderFailed } from "../helpers/live-llm";
 
 // Real-LLM E2E: exercises the orchestrator + tools end-to-end against a live model.
 // Gated on an LLM key so the suite stays green where no key is configured; lights up in CI
@@ -46,9 +46,10 @@ test.describe("AI tools — real LLM", () => {
     expect(body.length).toBeGreaterThan(0);
     // When Hust's credits ran out, the free fallback (aiFallback "free-models") answers, and it may
     // ask for a location and a role before searching. Since #221 that reply is honest, so it is no
-    // Hust failure, and CI retries would only spend more free quota. No toolChoice is forced.
+    // Hust failure, and CI retries would only spend more free quota. No toolChoice is forced. A
+    // stream error on the free models is not skipped here: it still fails the test below.
     test.skip(
-      streamAiFallback(body) === "free-models" && !streamToolNames(body).includes("searchJobs"),
+      freeFallbackWithoutToolCall(body, "searchJobs"),
       "Free fallback answered without a tool call (aiFallback free-models, no searchJobs call); " +
         "the paid model must still call searchJobs.",
     );

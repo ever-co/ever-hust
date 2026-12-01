@@ -102,6 +102,21 @@ export function streamToolNames(body: string): string[] {
 }
 
 /**
+ * True when the free fallback (`aiFallback` "free-models") answered without calling `toolName` and
+ * the stream has no `error` part. The route sends the fallback metadata on an errored stream too
+ * (`start`, `error`, `message-metadata`), so without the error check every error on the free models,
+ * a non-retryable one included, would skip instead of failing. A provider failure has its own skip
+ * (`skipIfProviderFailed`); every other error is left to the test's own assertions.
+ */
+export function freeFallbackWithoutToolCall(body: string, toolName: string): boolean {
+  return (
+    streamAiFallback(body) === "free-models" &&
+    streamErrorText(body) === undefined &&
+    !streamToolNames(body).includes(toolName)
+  );
+}
+
+/**
  * Skip the running test, instead of failing it, when the model provider failed the chat call (a
  * rate limit, or the provider's error after the AI SDK's retries): a spent or throttled free-model
  * quota says nothing about Hust's code, and Playwright's CI retries would only spend more of it.

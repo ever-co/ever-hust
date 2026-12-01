@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import {
+  freeFallbackWithoutToolCall,
   providerFailureError,
   providerRateLimitError,
   streamAiFallback,
@@ -220,5 +221,40 @@ test.describe("live-LLM stream helpers", () => {
         sse({ type: "text-delta", id: "t1", delta: "I will call searchJobs once you answer." }),
       ),
     ).toEqual([]);
+  });
+
+  test("the free fallback without a tool call is skipped only when the stream has no error", () => {
+    expect(freeFallbackWithoutToolCall(FREE_FALLBACK_NO_TOOL_CALL, "searchJobs")).toBe(true);
+    // The paid model, and the free fallback that did call searchJobs, are not skipped.
+    expect(freeFallbackWithoutToolCall(PAID_SEARCH, "searchJobs")).toBe(false);
+    expect(
+      freeFallbackWithoutToolCall(
+        sse(
+          { type: "start", messageId: "msg_3" },
+          { type: "tool-input-start", toolCallId: "call_1", toolName: "searchJobs" },
+          { type: "message-metadata", messageMetadata: { aiFallback: "free-models" } },
+        ),
+        "searchJobs",
+      ),
+    ).toBe(false);
+    // An error on the free models: AI SDK 6.0.86 with the chat route's messageMetadata sends
+    // start, error, then the fallback metadata. It must still fail the test, not skip it.
+    const freeFallbackError = (errorText: string) =>
+      sse(
+        { type: "start", messageId: "msg_4" },
+        { type: "error", errorText },
+        { type: "message-metadata", messageMetadata: { aiFallback: "free-models" } },
+      );
+    expect(
+      freeFallbackWithoutToolCall(freeFallbackError("Provider returned error"), "searchJobs"),
+    ).toBe(false);
+    expect(
+      freeFallbackWithoutToolCall(
+        freeFallbackError(
+          "Failed after 2 attempts with non-retryable error: 'Provider returned error'",
+        ),
+        "searchJobs",
+      ),
+    ).toBe(false);
   });
 });
