@@ -8,7 +8,11 @@ type Row = Record<string, unknown>;
 type Column = { table: string; column: string };
 type Table = { _name: "referrals" | "referralCredits" } & Record<string, unknown>;
 type SqlChunk = { op: "sql"; strings: string[]; values: unknown[] };
-type Cond = { op: "eq"; col: Column; val: unknown } | { op: "and"; conds: Cond[] };
+type Cond =
+  | { op: "eq"; col: Column; val: unknown }
+  | { op: "isNull"; col: Column }
+  | { op: "and"; conds: Cond[] };
+type Order = { op: "asc"; col: Column };
 
 function table(name: Table["_name"], columns: string[]): Table {
   const t: Table = { _name: name };
@@ -42,6 +46,8 @@ export const referralCredits = table("referralCredits", [
 export const drizzleOrm = {
   eq: (col: Column, val: unknown): Cond => ({ op: "eq", col, val }),
   and: (...conds: Cond[]): Cond => ({ op: "and", conds }),
+  isNull: (col: Column): Cond => ({ op: "isNull", col }),
+  asc: (col: Column): Order => ({ op: "asc", col }),
   sql: (strings: TemplateStringsArray, ...values: unknown[]): SqlChunk => ({
     op: "sql",
     strings: [...strings],
@@ -52,7 +58,22 @@ export const drizzleOrm = {
 function matches(row: Row, cond?: Cond): boolean {
   if (!cond) return true;
   if (cond.op === "and") return cond.conds.every((c) => matches(row, c));
+  if (cond.op === "isNull") return row[cond.col.column] == null;
   return row[cond.col.column] === cond.val;
+}
+
+/** Sorts like ORDER BY; without one, rows come back in insertion order. */
+function sortRows(rows: Row[], order: Order[]): Row[] {
+  if (order.length === 0) return rows;
+  return [...rows].sort((a, b) => {
+    for (const { col } of order) {
+      const x = a[col.column] as number | string;
+      const y = b[col.column] as number | string;
+      if (x < y) return -1;
+      if (x > y) return 1;
+    }
+    return 0;
+  });
 }
 
 function project(row: Row, projection?: Record<string, Column>): Row {
@@ -95,13 +116,17 @@ export class FakeReferralsDb {
     return t._name === "referrals" ? this.referralRows : this.creditRows;
   }
 
+  /** Adds a row with the table's column defaults, as an insert into Postgres would. */
   seedReferral(row: Row): void {
+    const now = new Date();
     this.referralRows.push({
       id: this.nextId++,
       referredUserId: null,
       referredEmail: null,
       status: "pending",
       creditAmount: 0,
+      createdAt: now,
+      updatedAt: now,
       completedAt: null,
       ...row,
     });
@@ -113,15 +138,17 @@ export class FakeReferralsDb {
 
   select = (projection?: Record<string, Column>) => ({
     from: (t: Table) => {
-      const run = (cond?: Cond) => {
+      const run = (cond?: Cond, order: Order[] = []) => {
         this.log.push({ kind: "select", table: t._name, detail: cond });
-        return this.rows(t)
-          .filter((r) => matches(r, cond))
-          .map((r) => project(r, projection));
+        return sortRows(
+          this.rows(t).filter((r) => matches(r, cond)),
+          order,
+        ).map((r) => project(r, projection));
       };
-      const query = (cond?: Cond) => ({
-        ...lazy(() => run(cond)),
-        limit: (n: number) => lazy(() => run(cond).slice(0, n)),
+      const query = (cond?: Cond, order: Order[] = []) => ({
+        ...lazy(() => run(cond, order)),
+        orderBy: (...by: Order[]) => query(cond, by),
+        limit: (n: number) => lazy(() => run(cond, order).slice(0, n)),
       });
       return { ...query(), where: (cond: Cond) => query(cond) };
     },
