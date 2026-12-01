@@ -41,22 +41,18 @@ export async function POST(req: Request) {
     return apiBadRequest("Invalid request body", parsed.error.flatten());
   }
 
-  // A message's text lives in `content` (legacy) or in its text `parts` (AI SDK v6).
-  const messageText = (m: {
-    content?: string;
-    parts?: Array<{ type: string; [k: string]: unknown }>;
-  }): string =>
-    m.content ??
-    (m.parts ?? [])
-      .filter((p) => p.type === "text" && typeof p.text === "string")
-      .map((p) => p.text as string)
-      .join("");
+  // Measure the whole of what each message hands the model: its `parts` (AI SDK v6),
+  // or the legacy `content` string when it has none, as normalised below. Reasoning
+  // parts and tool inputs and outputs reach the model too, so counting only text parts
+  // let a client send any amount on the platform key.
+  const payloadChars = (m: { content?: string; parts?: unknown[] }): number =>
+    JSON.stringify(m.parts ?? m.content ?? "").length;
 
-  // Guard against oversized payloads: individual messages are capped at 50K chars
-  // by the schema, but 100 messages × 50K = 5MB total. Cap aggregate at 500K chars
-  // (~500KB) to avoid excessive memory and token costs.
+  // Guard against oversized payloads: 100 messages of up to 200 parts each could
+  // otherwise carry megabytes. Cap the aggregate at 500K chars (~500KB) to avoid
+  // excessive memory and token costs.
   const totalChars = parsed.data.messages.reduce(
-    (sum, m) => sum + messageText(m).length,
+    (sum, m) => sum + payloadChars(m),
     0
   );
   if (totalChars > MAX_CHAT_PAYLOAD_CHARS) {

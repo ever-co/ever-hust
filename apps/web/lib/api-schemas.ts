@@ -8,7 +8,9 @@ export const chatRequestSchema = z.object({
       z
         .object({
           id: z.string(),
-          role: z.enum(["user", "assistant", "system"]),
+          // No "system": the AI SDK turns a system UI message into a system instruction,
+          // which would sit beside the base and org prompts. Only the server sets those.
+          role: z.enum(["user", "assistant"]),
           // AI SDK v6 UIMessages carry their text in `parts`, not `content` — the
           // `DefaultChatTransport` never sends `content`. Accept EITHER the legacy
           // `content` string OR v6 `parts`; the route normalises to `parts`.
@@ -20,6 +22,14 @@ export const chatRequestSchema = z.object({
             (typeof m.content === "string" && m.content.length > 0) ||
             (Array.isArray(m.parts) && m.parts.length > 0),
           { message: "message must include non-empty content or parts" },
+        )
+        // The chat client sends a user's words as text parts only. A file part would hand
+        // the model a URL or data: payload, so anything but text is refused.
+        .refine(
+          (m) =>
+            m.role !== "user" ||
+            (m.parts ?? []).every((p) => p.type === "text" && typeof p.text === "string"),
+          { message: "user messages may only contain text parts", path: ["parts"] },
         )
     )
     .min(1)
