@@ -26,7 +26,12 @@ import { POST as redeemPost } from "../../app/api/referrals/redeem/route";
 
 type ReferralsBody = {
   referralCode: string;
-  referrals: { id: number; referredEmail: string | null; status: string }[];
+  referrals: {
+    id: number;
+    referredEmail: string | null;
+    status: string;
+    referralCode: string | null;
+  }[];
   credits: { balance: number; totalEarned: number; totalSpent: number };
 };
 
@@ -185,5 +190,66 @@ describe("GET /api/referrals", () => {
       ["a@example.com", "pending"],
     ]);
     expect(body.credits).toEqual({ balance: 50, totalEarned: 50, totalSpent: 0 });
+  });
+
+  // T-3017: the link of an invite lived only in the card's state after POST /invite, so after
+  // a reload the invite showed as Pending with no way to copy its link again.
+  it("returns each pending invite's code on its row, and no code on any other row", async () => {
+    db.seedReferral({
+      referrerId: "user-1",
+      referralCode: "USEDAA",
+      referredUserId: "user-9",
+      status: "credited",
+      creditAmount: 50,
+      completedAt: usedAt,
+    });
+    db.seedReferral({
+      referrerId: "user-1",
+      referralCode: "INVITE1",
+      referredEmail: "a@example.com",
+    });
+    db.seedReferral({
+      referrerId: "user-1",
+      referralCode: "INVITE2",
+      referredEmail: "b@example.com",
+      referredUserId: "user-8",
+      status: "credited",
+      creditAmount: 50,
+      completedAt: usedAt,
+    });
+    db.seedReferral({ referrerId: "user-1", referralCode: "OWNCODE" });
+    db.seedReferral({
+      referrerId: "user-2",
+      referralCode: "OTHERS1",
+      referredEmail: "c@example.com",
+    });
+
+    const body = await getAs("user-1");
+
+    expect(body.referrals.map((r) => [r.referredEmail, r.status, r.referralCode])).toEqual([
+      [null, "credited", null],
+      ["a@example.com", "pending", "INVITE1"],
+      ["b@example.com", "credited", null],
+      // The placeholder's code comes only through the top-level referralCode.
+      [null, "pending", null],
+    ]);
+    expect(body.referralCode).toBe("OWNCODE");
+    expect(JSON.stringify(body)).not.toContain("OTHERS1");
+  });
+
+  it("keeps an invite's code after a reload, so its link can be copied again", async () => {
+    db.seedReferral({
+      referrerId: "user-1",
+      referralCode: "INVITE1",
+      referredEmail: "a@example.com",
+    });
+
+    const first = await getAs("user-1");
+    const second = await getAs("user-1");
+
+    const invite = (b: ReferralsBody) =>
+      b.referrals.find((r) => r.referredEmail === "a@example.com");
+    expect(invite(first)?.referralCode).toBe("INVITE1");
+    expect(invite(second)?.referralCode).toBe("INVITE1");
   });
 });

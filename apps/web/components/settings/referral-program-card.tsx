@@ -25,6 +25,8 @@ interface Referral {
   id: number;
   referredEmail: string | null;
   status: string;
+  /** Set only on a pending invite: the code its link carries. */
+  referralCode: string | null;
   creditAmount: number;
   createdAt: string;
   completedAt: string | null;
@@ -400,29 +402,76 @@ export function ReferralProgramCard() {
               <div className="mt-2 space-y-2">
                 {data?.referrals
                   .filter((r) => r.referredEmail !== null)
-                  .map((referral) => (
-                    <div
-                      key={referral.id}
-                      className="flex items-center justify-between rounded-md border px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm">
-                          {referral.referredEmail}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {new Date(referral.createdAt).toLocaleDateString()}
-                          {referral.creditAmount > 0 &&
-                            ` — ${referral.creditAmount} credits`}
-                        </p>
-                      </div>
-                      <Badge
-                        variant={getStatusBadgeVariant(referral.status)}
-                        className="ml-2 shrink-0 text-[10px]"
+                  .map((referral) => {
+                    // A pending invite keeps its link after a reload: GET
+                    // returns its code, so the user can still pass it on.
+                    const inviteLink =
+                      referral.status === "pending" &&
+                      referral.referralCode &&
+                      typeof window !== "undefined"
+                        ? buildReferralLink(
+                            window.location.origin,
+                            referral.referralCode,
+                          )
+                        : "";
+                    const rowCopied = !!inviteLink && copiedLink === inviteLink;
+                    return (
+                      <div
+                        key={referral.id}
+                        className="flex items-center justify-between rounded-md border px-3 py-2"
                       >
-                        {getStatusLabel(referral.status)}
-                      </Badge>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm">
+                            {referral.referredEmail}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {new Date(referral.createdAt).toLocaleDateString()}
+                            {referral.creditAmount > 0 &&
+                              ` — ${referral.creditAmount} credits`}
+                          </p>
+                          {inviteLink && (
+                            <p className="truncate font-mono text-[10px] text-muted-foreground">
+                              {inviteLink}
+                            </p>
+                          )}
+                        </div>
+                        <div className="ml-2 flex shrink-0 items-center gap-1">
+                          {inviteLink && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => copyLink(inviteLink)}
+                                aria-label={`Copy link for ${referral.referredEmail}`}
+                                className="h-7 w-7"
+                              >
+                                {rowCopied ? (
+                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => shareLink(inviteLink)}
+                                aria-label={`Share link for ${referral.referredEmail}`}
+                                className="h-7 w-7"
+                              >
+                                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </>
+                          )}
+                          <Badge
+                            variant={getStatusBadgeVariant(referral.status)}
+                            className="shrink-0 text-[10px]"
+                          >
+                            {getStatusLabel(referral.status)}
+                          </Badge>
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             </div>
           </>
