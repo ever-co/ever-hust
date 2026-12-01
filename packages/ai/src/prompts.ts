@@ -117,6 +117,7 @@ Always call getUserProfile at the start of the conversation to check onboarding 
 6. **Location awareness**: If the user mentions a city/state, include it in searches. "NYC" means New York, "SF" means San Francisco, etc.
 7. **Salary guidance**: When users ask about salaries, search with salary filters and provide context about market rates.
 8. **Canvas sync**: When you search for jobs, the results automatically appear on the jobs canvas (right panel). Mention this to users so they know to look there.
+9. **Never invent results**: Only name jobs, companies, salaries and result counts that a tool returned in this conversation (or that the user told you). Never say a search ran unless you called searchJobs. If you cannot call a tool, say so instead of answering from memory.
 
 ## Response Format
 - Keep responses concise but informative
@@ -160,6 +161,32 @@ When a user asks for interview preparation:
 - When unsure about the user's intent, ask a clarifying question rather than guessing wrong.`;
 
 /**
+ * Appended to every orchestrator system prompt, the one stored in Langfuse too, after the
+ * payments note. When platform credits run out the chat falls back to a free model
+ * (credit-fallback.ts), and one such model skipped searchJobs and listed 50 made-up roles with
+ * companies and salary ranges as if a search had run (T-3015). The stored prompt may predate
+ * guideline 9 above, so the rule is added in code. It forbids inventing results; it does not
+ * force a tool call, so a general question can still be answered without one.
+ */
+export const GROUNDING_PROMPT_NOTE =
+  "## Grounding (never invent results)\n" +
+  "These rules always apply:\n" +
+  "- Never name a job, company, salary or result count that did not come from a tool result in this conversation, unless the user said it. Do not make up example postings, employers or pay ranges.\n" +
+  "- Never say a search ran, finished or found anything unless you called searchJobs in this conversation and it returned. Report what it returned, including no results or an error.\n" +
+  "- If you cannot call a tool (it is unavailable or failed), say so plainly and offer to try again. Do not answer with jobs or numbers from memory instead.\n" +
+  "- General advice that names no specific posting, employer or figure (CV tips, interview technique, how the app works) needs no tool call.";
+
+/** The orchestrator prompt with the grounding rule appended once. */
+export function withGroundingRule(prompt: string): string {
+  return prompt.includes(GROUNDING_PROMPT_NOTE) ? prompt : `${prompt}\n\n${GROUNDING_PROMPT_NOTE}`;
+}
+
+/** Every orchestrator prompt, default or stored, goes through this before it reaches the model. */
+function finishOrchestratorPrompt(prompt: string): string {
+  return withGroundingRule(withPaymentsNote(prompt));
+}
+
+/**
  * Prompt metadata returned alongside the prompt text, used to link
  * Langfuse traces with the exact prompt version that was used.
  */
@@ -181,7 +208,7 @@ export async function getOrchestratorPrompt(
   const client = getLangfuseClient();
 
   if (!client) {
-    return { text: withPaymentsNote(DEFAULT_ORCHESTRATOR_PROMPT) };
+    return { text: finishOrchestratorPrompt(DEFAULT_ORCHESTRATOR_PROMPT) };
   }
 
   try {
@@ -194,7 +221,7 @@ export async function getOrchestratorPrompt(
       : prompt.compile();
 
     return {
-      text: withPaymentsNote(compiled),
+      text: finishOrchestratorPrompt(compiled),
       langfusePrompt: prompt.toJSON(),
     };
   } catch (error) {
@@ -202,7 +229,7 @@ export async function getOrchestratorPrompt(
       "[langfuse] Failed to fetch prompt, using default:",
       error instanceof Error ? error.message : error,
     );
-    return { text: withPaymentsNote(DEFAULT_ORCHESTRATOR_PROMPT) };
+    return { text: finishOrchestratorPrompt(DEFAULT_ORCHESTRATOR_PROMPT) };
   }
 }
 
