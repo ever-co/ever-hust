@@ -13,6 +13,7 @@ import { useChatPersistence } from "@/hooks/use-chat-persistence";
 import { createLimitAwareFetch, classifyChatError } from "@/lib/chat-error";
 import { markToolCallsHandled, takeNewToolOutputs } from "@/lib/chat-tool-outputs";
 import { restorePersistedMessages } from "@/lib/chat-restore";
+import { trimChatHistory } from "@/lib/chat-history-window";
 import { PAYMENTS_ENABLED } from "@/lib/payments";
 import { refreshUsageStats } from "@/lib/usage-stats-query";
 import { MessageSquarePlus, RefreshCcw, ArrowDown, Sparkles } from "lucide-react";
@@ -83,6 +84,12 @@ export function ChatPanel({ onToolResult, onCoverLetter, initialPrompt, initialP
         // Surface the server's real error body (e.g. the daily message-limit
         // 429) instead of the AI SDK's generic failure.
         fetch: createLimitAwareFetch(),
+        // useChat hands over every message it holds; the chat route takes at most
+        // MAX_MESSAGES_PER_REQUEST, so send the newest ones. id, trigger and messageId
+        // are what the transport sends by default.
+        prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => ({
+          body: { ...body, id, messages: trimChatHistory(messages), trigger, messageId },
+        }),
       }),
     []
   );

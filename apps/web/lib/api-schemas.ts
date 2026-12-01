@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { INT4_MAX } from "./id-param";
+import { MAX_MESSAGES_PER_REQUEST } from "./constants";
 
 // === Chat Route ===
+// The most messages one POST /api/ai/chat may carry. useChat holds the whole conversation,
+// so ChatPanel's transport sends only the newest ones (trimChatHistory in chat-history-window.ts).
+export { MAX_MESSAGES_PER_REQUEST };
+
 export const chatRequestSchema = z.object({
   messages: z
     .array(
@@ -33,7 +38,7 @@ export const chatRequestSchema = z.object({
         )
     )
     .min(1)
-    .max(100),
+    .max(MAX_MESSAGES_PER_REQUEST),
 });
 
 // Strip HTML tags to prevent stored XSS (defense-in-depth; React also escapes output)
