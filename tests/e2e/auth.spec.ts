@@ -88,6 +88,30 @@ test.describe("Authentication - Callback URLs", () => {
   });
 });
 
+test.describe("Authentication - Referral links", () => {
+  // Referral links used to point at /signup, which has no page, so they opened
+  // the not-found page and the ref code was never stored (T-2974). Links already
+  // sent still use /signup: it redirects to sign-up on the login page with ref.
+  test("a /signup?ref= link opens sign-up on the login page and stores the code", async ({
+    page,
+  }) => {
+    await page.goto("/signup?ref=ABC123");
+    await page.waitForURL(/\/login/);
+    const url = new URL(page.url());
+    expect(url.pathname).toBe("/login");
+    expect(url.searchParams.get("mode")).toBe("signup");
+    expect(url.searchParams.get("ref")).toBe("ABC123");
+    await expect(
+      page.getByRole("button", { name: /create account/i })
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.localStorage.getItem("ej_referral_code"))
+      )
+      .toBe("ABC123");
+  });
+});
+
 test.describe("Authentication - API Endpoint Protection", () => {
   test("user profile endpoint returns 401", async ({ request }) => {
     const response = await request.get("/api/user/profile");

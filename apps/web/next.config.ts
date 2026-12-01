@@ -62,6 +62,10 @@ const nextConfig: NextConfig = {
       // No dedicated about/contact page on the website yet — send to the home page.
       { source: "/about", destination: marketing, permanent: false },
       { source: "/contact", destination: marketing, permanent: false },
+      // There is no /signup page; sign-up is a mode of the login page, which stores ?ref=.
+      // Referral links sent before T-2974 point here. Next.js carries the incoming query
+      // (ref) over to the destination, and the destination's mode=signup wins.
+      { source: "/signup", destination: "/login?mode=signup", permanent: false },
     ];
   },
 };

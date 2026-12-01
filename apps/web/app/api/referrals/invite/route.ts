@@ -12,6 +12,7 @@ import {
   safeJsonParse,
 } from "../../../../lib/api-response";
 import { generateReferralCode } from "../../../../lib/referral-utils";
+import { buildReferralLink } from "../../../../lib/referral-link";
 
 // POST /api/referrals/invite - Send a referral invite (returns link to share)
 export async function POST(req: Request) {
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
 
     const appUrl =
       process.env.NEXT_PUBLIC_APP_URL ?? "https://hust.so";
-    const referralLink = `${appUrl}/signup?ref=${referralCode}`;
+    const referralLink = buildReferralLink(appUrl, referralCode);
 
     return apiSuccess(
       { referralCode, referralLink, email },

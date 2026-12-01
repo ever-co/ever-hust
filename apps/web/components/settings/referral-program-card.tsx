@@ -19,6 +19,7 @@ import { Input } from "@ever-hust/ui/input";
 import { Separator } from "@ever-hust/ui/separator";
 import { toast } from "sonner";
 import { APP_NAME } from "@ever-hust/utils";
+import { buildReferralLink } from "@/lib/referral-link";
 
 interface Referral {
   id: number;
@@ -110,7 +111,7 @@ export function ReferralProgramCard() {
 
   const referralLink =
     typeof window !== "undefined" && data
-      ? `${window.location.origin}/signup?ref=${data.referralCode}`
+      ? buildReferralLink(window.location.origin, data.referralCode)
       : "";
 
   const handleCopy = useCallback(async () => {
