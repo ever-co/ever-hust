@@ -12,7 +12,9 @@ import { useHiddenJobs } from "@/hooks/use-hidden-jobs";
 import { useRealtimeJobs, type RealtimeJob } from "@/hooks/use-realtime-jobs";
 import { useKeyboardShortcuts, getChatShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { toast } from "sonner";
+import { useSession } from "@ever-hust/auth/client";
 import { responseErrorMessage } from "@/lib/response-error";
+import { shouldAutoSendDeepLink } from "@/lib/deep-link";
 
 // Lazy-load components that are only rendered conditionally
 const SalaryInsightsCard = dynamic(
@@ -66,6 +68,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const canvas = useCanvasSync();
   const { setOnToolResult, setOnCoverLetter, setInitialPrompt } = useChatContext();
+  const { data: session, isPending: sessionPending } = useSession();
   const [coverLetterText, setCoverLetterText] = useState("");
   const [coverLetterOpen, setCoverLetterOpen] = useState(false);
   const [detailJobId, setDetailJobId] = useState<number | null>(null);
@@ -135,19 +138,30 @@ export default function DashboardPage() {
   });
 
   // Handle ?m= deep link — frictionless trial from the marketing site. The
-  // anonymous session is created at /try; here we drop the message into the
-  // chat and auto-send it so the guest sees the AI respond immediately.
+  // anonymous session is created at /try (which adds trial=1); here we drop
+  // the message into the chat and auto-send it so the guest sees the AI
+  // respond immediately. Anyone else only gets it pre-filled and presses Send:
+  // any page or email can link here, and an auto-sent message runs tools as
+  // the signed-in user. Wait for the session to know which case this is.
   useEffect(() => {
     if (deepLinkHandled.current) return;
     const m = searchParams.get("m");
     if (!m) return;
+    if (sessionPending) return;
     deepLinkHandled.current = true;
-    setInitialPrompt(m, true);
-  }, [searchParams, setInitialPrompt]);
+    const isAnonymous = (session?.user as { isAnonymous?: boolean } | undefined)
+      ?.isAnonymous;
+    setInitialPrompt(
+      m,
+      shouldAutoSendDeepLink({ trial: searchParams.get("trial"), isAnonymous }),
+    );
+  }, [searchParams, setInitialPrompt, session, sessionPending]);
 
   // Handle ?job= deep link — fetch job info and build initial prompt
   useEffect(() => {
     if (deepLinkHandled.current) return;
+    // ?m= wins over ?job=, also while the ?m= effect waits for the session.
+    if (searchParams.get("m")) return;
     const jobParam = searchParams.get("job");
     if (!jobParam) return;
     deepLinkHandled.current = true;
