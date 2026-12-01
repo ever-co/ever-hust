@@ -21,6 +21,44 @@ import { applyRateLimit } from "../../../../lib/rate-limit";
 import { apiBadRequest, apiError, safeJsonParse } from "../../../../lib/api-response";
 import { messageLimitMessage, outOfCreditsMessage } from "../../../../lib/payments";
 
+type ChatPart = { type: string } & Record<string, unknown>;
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+// Cache breakpoints are provider request options. On the platform key a client-chosen
+// cache_control bills one-hour cache writes above the base price the credits meter, and
+// extra breakpoints can make the provider refuse the call, so only the server may set them.
+const CACHE_CONTROL_KEYS = new Set(["cache_control", "cacheControl"]);
+
+// Provider metadata is { [provider]: { [option]: value } }. Keep everything but the cache keys
+// (reasoning signatures and details must go back to the provider unchanged).
+function withoutCacheControl(metadata: Record<string, unknown>): Record<string, unknown> {
+  const kept: Record<string, unknown> = {};
+  for (const [provider, options] of Object.entries(metadata)) {
+    if (CACHE_CONTROL_KEYS.has(provider)) continue;
+    kept[provider] = isPlainObject(options)
+      ? Object.fromEntries(Object.entries(options).filter(([key]) => !CACHE_CONTROL_KEYS.has(key)))
+      : options;
+  }
+  return kept;
+}
+
+// convertToModelMessages turns a part's providerMetadata (a tool part's callProviderMetadata)
+// into providerOptions on the model message, so client parts must not choose them. The schema
+// already allows only text parts with a string text in a user message.
+function sanitizeChatPart(role: "user" | "assistant", part: ChatPart): ChatPart {
+  if (role === "user") return { type: part.type, text: part.text };
+  const { providerMetadata, callProviderMetadata, ...rest } = part;
+  if (part.type === "text") return rest;
+  const clean: ChatPart = rest;
+  if (isPlainObject(providerMetadata)) clean.providerMetadata = withoutCacheControl(providerMetadata);
+  if (isPlainObject(callProviderMetadata)) {
+    clean.callProviderMetadata = withoutCacheControl(callProviderMetadata);
+  }
+  return clean;
+}
+
 export async function POST(req: Request) {
   let user;
   try {
@@ -64,9 +102,12 @@ export async function POST(req: Request) {
   // Ensure every message has `parts` — the AI SDK's convertToModelMessages
   // accesses `message.parts.filter(...)` directly, so messages with only
   // `content` (no `parts`) would crash at runtime despite the `as UIMessage[]` cast.
+  // Each part is rebuilt without client-chosen provider options (sanitizeChatPart).
   const uiMessages = parsed.data.messages.map((m) => ({
     ...m,
-    parts: m.parts ?? (m.content ? [{ type: "text" as const, text: m.content }] : []),
+    parts: (m.parts ?? (m.content ? [{ type: "text", text: m.content }] : [])).map((p) =>
+      sanitizeChatPart(m.role, p),
+    ),
   })) as UIMessage[];
 
   try {

@@ -5,6 +5,10 @@
  * prompts. Its 500K payload cap added up only text parts, so an assistant reasoning part, a
  * tool part's output or a user file part of any size went to the model on the platform key.
  *
+ * Before T-2989 a part's providerMetadata (or a tool part's callProviderMetadata) went through
+ * unchanged, and convertToModelMessages turns it into providerOptions, so a client could set
+ * provider request options such as an OpenRouter or Anthropic cache_control on the platform key.
+ *
  * The session, rate limit, subscription gate and orchestrator are mocked; the AI SDK's real
  * convertToModelMessages runs, so the test sees the messages the model would get.
  */
@@ -217,5 +221,120 @@ describe("POST /api/ai/chat", () => {
 
     expect(res.status).toBe(400);
     expect(mockCreateOrchestratorStream).not.toHaveBeenCalled();
+  });
+
+  describe("client provider metadata", () => {
+    // A one-hour cache write costs more than the base input price the credits meter.
+    const cacheControl = { type: "ephemeral", ttl: "1h" };
+    const cacheMetadata = {
+      openrouter: { cache_control: cacheControl, cacheControl },
+      anthropic: { cacheControl, cache_control: cacheControl },
+    };
+
+    function modelMessages() {
+      expect(mockCreateOrchestratorStream).toHaveBeenCalledTimes(1);
+      return (
+        mockCreateOrchestratorStream.mock.calls[0][0] as {
+          messages: Array<{ role: string; content: Array<Record<string, unknown>> }>;
+        }
+      ).messages;
+    }
+
+    it("hands the model a user text part with providerMetadata as plain text", async () => {
+      const res = await chat([
+        {
+          id: "u1",
+          role: "user",
+          parts: [{ type: "text", text: "Find me jobs", state: "done", providerMetadata: cacheMetadata }],
+        },
+      ]);
+
+      expect(res.status).toBe(200);
+      expect(modelMessages()).toEqual([
+        { role: "user", content: [{ type: "text", text: "Find me jobs" }] },
+      ]);
+    });
+
+    it("drops providerMetadata from an assistant text part", async () => {
+      const res = await chat([
+        userText("u1", "hi"),
+        {
+          id: "a1",
+          role: "assistant",
+          parts: [{ type: "text", text: "Hello!", state: "done", providerMetadata: cacheMetadata }],
+        },
+        userText("u2", "more"),
+      ]);
+
+      expect(res.status).toBe(200);
+      expect(modelMessages()).toEqual([
+        { role: "user", content: [{ type: "text", text: "hi" }] },
+        { role: "assistant", content: [{ type: "text", text: "Hello!" }] },
+        { role: "user", content: [{ type: "text", text: "more" }] },
+      ]);
+    });
+
+    it("strips cache control from assistant reasoning and tool parts and keeps their other provider data", async () => {
+      const reasoningDetails = [{ type: "reasoning.text", text: "think", signature: "sig-1" }];
+      const res = await chat([
+        userText("u1", "search"),
+        {
+          id: "a1",
+          role: "assistant",
+          parts: [
+            {
+              type: "reasoning",
+              text: "think",
+              state: "done",
+              providerMetadata: {
+                openrouter: { reasoning_details: reasoningDetails, cache_control: cacheControl },
+                anthropic: { signature: "sig-1", cacheControl },
+              },
+            },
+            {
+              type: "tool-searchJobs",
+              toolCallId: "call-1",
+              state: "output-available",
+              input: { keywords: "typescript" },
+              output: { jobs: [], totalCount: 0 },
+              callProviderMetadata: {
+                openrouter: { reasoning_details: reasoningDetails, cacheControl },
+                anthropic: { cache_control: cacheControl },
+              },
+            },
+          ],
+        },
+        userText("u2", "more"),
+      ]);
+
+      expect(res.status).toBe(200);
+      const messages = modelMessages();
+      expect(JSON.stringify(messages)).not.toMatch(/cache_?control/i);
+
+      const [reasoning, toolCall] = messages[1]?.content ?? [];
+      expect(reasoning).toEqual({
+        type: "reasoning",
+        text: "think",
+        providerOptions: {
+          openrouter: { reasoning_details: reasoningDetails },
+          anthropic: { signature: "sig-1" },
+        },
+      });
+      expect(toolCall).toMatchObject({
+        type: "tool-call",
+        toolCallId: "call-1",
+        providerOptions: { openrouter: { reasoning_details: reasoningDetails }, anthropic: {} },
+      });
+      expect(messages[2]).toMatchObject({
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            providerOptions: { openrouter: { reasoning_details: reasoningDetails }, anthropic: {} },
+          },
+        ],
+      });
+    });
   });
 });
