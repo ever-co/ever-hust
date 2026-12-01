@@ -63,6 +63,7 @@ jest.mock("lucide-react", () => {
 });
 
 import { toast } from "sonner";
+import { APP_NAME } from "@ever-hust/utils";
 import { ReferralProgramCard } from "@/components/settings/referral-program-card";
 
 const ORIGIN = "https://app.hust.so";
@@ -363,5 +364,91 @@ describe("ReferralProgramCard: pending invites from GET /api/referrals", () => {
 
     expect(share).toHaveBeenCalledTimes(1);
     expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: PAL_LINK }));
+  });
+});
+
+/**
+ * T-3016: the share sheet told the friend "Sign up with my referral link and we
+ * both earn credits", but POST /api/referrals/redeem credits only the referrer
+ * (`referral.referrerId`); the friend gets nothing. The stats line also counted
+ * the links the user created as "invites sent", although
+ * POST /api/referrals/invite stores a row and returns the link without sending
+ * anything.
+ */
+describe("ReferralProgramCard: share text and invite count promise only what happens", () => {
+  /** The card's text as a reader sees it (no tags, no React text separators). */
+  function visibleText(html: string): string {
+    return html
+      .replace(/<!-- -->/g, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ");
+  }
+
+  function invite(id: number, email: string, status: string) {
+    return {
+      id,
+      referredEmail: email,
+      status,
+      referralCode: status === "pending" ? `CODE${id}` : null,
+      creditAmount: status === "credited" ? 50 : 0,
+      createdAt: "2026-11-29T10:00:00.000Z",
+      completedAt: status === "credited" ? "2026-11-30T10:00:00.000Z" : null,
+    };
+  }
+
+  function sharedText(): string {
+    expect(share).toHaveBeenCalledTimes(1);
+    const data = share.mock.calls[0]![0] as { text?: unknown };
+    return String(data.text);
+  }
+
+  it("the share text for the user's own link promises the friend no credits", async () => {
+    render();
+
+    await (button("Share referral link")!.onClick as () => Promise<void>)();
+
+    const text = sharedText();
+    expect(text).toContain(`Check out ${APP_NAME}`);
+    expect(text).toMatch(/sign up with my referral link/i);
+    expect(text).not.toMatch(/\b(both|earn|earns|credits?)\b/i);
+  });
+
+  it("the share text for an invite link promises the friend no credits", async () => {
+    await inviteFriend(INVITE.email);
+
+    await (button("Share invite link")!.onClick as () => Promise<void>)();
+
+    expect(share).toHaveBeenCalledWith(
+      expect.objectContaining({ url: INVITE.referralLink }),
+    );
+    expect(sharedText()).not.toMatch(/\b(both|earn|earns|credits?)\b/i);
+  });
+
+  it("counts invite links created, never invites sent", () => {
+    client.setQueryData(["referrals"], {
+      ...REFERRALS,
+      referrals: [
+        invite(2, "pal@example.com", "pending"),
+        invite(3, "done@example.com", "credited"),
+      ],
+    });
+
+    const text = visibleText(render());
+
+    expect(text).toContain("2 invite links created");
+    expect(text).not.toMatch(/\bsent\b/i);
+  });
+
+  it("says link, not links, for one invite, and counts zero as plural", () => {
+    client.setQueryData(["referrals"], {
+      ...REFERRALS,
+      referrals: [invite(2, "pal@example.com", "pending")],
+    });
+    expect(visibleText(render())).toContain("1 invite link created");
+
+    client.setQueryData(["referrals"], REFERRALS);
+    const none = visibleText(render());
+    expect(none).toContain("0 invite links created");
+    expect(none).not.toMatch(/\bsent\b/i);
   });
 });
